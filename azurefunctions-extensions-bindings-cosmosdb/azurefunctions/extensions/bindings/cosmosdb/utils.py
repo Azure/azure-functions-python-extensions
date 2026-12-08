@@ -47,9 +47,24 @@ def get_credential(connection_name: str) -> TokenCredential:
         )
     if client_id:
         return ManagedIdentityCredential(client_id=client_id)
-    if resource_id:
-        return ManagedIdentityCredential(identity_config={"resource_id": resource_id})
-    if os.getenv(connection_name + "__credential") == "managedidentity":
+    if resource_id or os.getenv(connection_name + "__credential") == "managedidentity":
+        # ManagedIdentityCredential checks host endpoints before workload identity.
+        if (
+            not os.getenv("IDENTITY_ENDPOINT")
+            and not os.getenv("MSI_ENDPOINT")
+            and os.getenv("AZURE_AUTHORITY_HOST")
+            and os.getenv("AZURE_TENANT_ID")
+            and os.getenv("AZURE_FEDERATED_TOKEN_FILE")
+        ):
+            raise ValueError(
+                f"Cosmos DB connection '{connection_name}' cannot select the "
+                "configured identity in this workload identity environment. "
+                f"Select a user-assigned identity with '{connection_name}__clientId'."
+            )
+        if resource_id:
+            return ManagedIdentityCredential(
+                identity_config={"resource_id": resource_id}
+            )
         return ManagedIdentityCredential()
     return DefaultAzureCredential()
 

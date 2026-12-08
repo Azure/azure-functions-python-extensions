@@ -86,8 +86,19 @@ Do not set both `__clientId` and `__managedIdentityResourceId` for the same conn
 Either ID selects managed identity even when `__credential` is omitted. An explicit
 managed identity setting does not fall back to `DefaultAzureCredential`.
 
+When Azure Identity selects workload identity, the binding raises `ValueError` for
+`__managedIdentityResourceId` or `__credential=managedidentity` without an ID.
+Select a user-assigned identity with `<connection>__clientId` instead. If you set
+`__managedIdentityResourceId`, remove it before setting `__clientId`.
+
+Earlier versions used `DefaultAzureCredential` for every endpoint-based connection.
+After you upgrade, connections with explicit identity settings no longer try local
+developer credentials. Endpoint-only connections still use `DefaultAzureCredential`.
+To keep local developer credentials, set only `<connection>__accountEndpoint` for
+the connection in your local settings.
+
 For a connection configured with a connection string instead of an account endpoint,
-the binding does not read the managed identity settings.
+the binding still ignores managed identity settings.
 
 ## Troubleshooting
 ### General
