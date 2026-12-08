@@ -1,8 +1,9 @@
 #  Copyright (c) Microsoft Corporation. All rights reserved.
 #  Licensed under the MIT License.
 import os
-from azure.identity import DefaultAzureCredential
+from azure.core.credentials import TokenCredential
 from azure.cosmos import CosmosClient as CosmosClientSdk
+from azure.identity import DefaultAzureCredential, ManagedIdentityCredential
 
 
 def get_connection_string(connection_string: str) -> str:
@@ -32,22 +33,37 @@ def get_connection_string(connection_string: str) -> str:
 
 
 def using_managed_identity(connection_name: str) -> bool:
-    """
-    Determines if managed identity is being used for Cosmos DB access
-    by checking for a __accountEndpoint suffix.
-    """
     return os.getenv(connection_name + "__accountEndpoint") is not None
 
 
+def get_credential(connection_name: str) -> TokenCredential:
+    client_id = os.getenv(connection_name + "__clientId")
+    resource_id = os.getenv(connection_name + "__managedIdentityResourceId")
+
+    if client_id and resource_id:
+        raise ValueError(
+            f"Cosmos DB connection '{connection_name}' cannot specify both "
+            "__clientId and __managedIdentityResourceId."
+        )
+    if client_id:
+        return ManagedIdentityCredential(client_id=client_id)
+    if resource_id:
+        return ManagedIdentityCredential(identity_config={"resource_id": resource_id})
+    if os.getenv(connection_name + "__credential") == "managedidentity":
+        return ManagedIdentityCredential()
+    return DefaultAzureCredential()
+
+
 def get_cosmos_client(using_managed_identity: bool,
-                      connection: str, preferred_locations: str) -> CosmosClientSdk:
+                      connection: str, preferred_locations: str,
+                      connection_name: str) -> CosmosClientSdk:
     pl = []
     if preferred_locations:
         pl = [location.strip() for location in preferred_locations.split(",")]
 
     cosmos_client = (
         CosmosClientSdk(
-            url=connection, credential=DefaultAzureCredential(),
+            url=connection, credential=get_credential(connection_name),
             preferred_locations=pl
         )
         if using_managed_identity

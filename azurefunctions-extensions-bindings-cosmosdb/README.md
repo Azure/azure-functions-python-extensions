@@ -70,6 +70,25 @@ def get_docs(req: func.HttpRequest, client: cosmos.CosmosClient):
     return "ok"
 ```
 
+## Connection settings
+
+For an identity-based connection, use the binding's `connection` value as the app
+setting prefix. Set `<connection>__accountEndpoint` to the Cosmos DB account endpoint.
+
+| App setting | SDK credential |
+| --- | --- |
+| `<connection>__clientId` | `ManagedIdentityCredential` for the specified user-assigned identity. |
+| `<connection>__managedIdentityResourceId` | `ManagedIdentityCredential` for the specified user-assigned identity. |
+| `<connection>__credential=managedidentity` without either ID | `ManagedIdentityCredential` for the system-assigned identity. |
+| Account endpoint only | `DefaultAzureCredential`, which supports local development credentials. |
+
+Do not set both `__clientId` and `__managedIdentityResourceId` for the same connection.
+Either ID selects managed identity even when `__credential` is omitted. An explicit
+managed identity setting does not fall back to `DefaultAzureCredential`.
+
+For a connection configured with a connection string instead of an account endpoint,
+the binding does not read the managed identity settings.
+
 ## Troubleshooting
 ### General
 The SDK-types raise exceptions defined in [Azure Core](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/core/azure-core/README.md).
