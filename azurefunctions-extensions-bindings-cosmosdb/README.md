@@ -73,29 +73,9 @@ def get_docs(req: func.HttpRequest, client: cosmos.CosmosClient):
 ## Connection settings
 
 For an identity-based connection, use the binding's `connection` value as the app
-setting prefix. Set `<connection>__accountEndpoint` to the Cosmos DB account endpoint.
-
-| App setting | SDK credential |
-| --- | --- |
-| `<connection>__clientId` | `DefaultAzureCredential` with `managed_identity_client_id` set to the specified user-assigned identity. |
-| `<connection>__credential=managedidentity` and `<connection>__clientId` | `ManagedIdentityCredential` for the specified user-assigned identity. |
-| `<connection>__managedIdentityResourceId` | `ManagedIdentityCredential` for the specified user-assigned identity. |
-| `<connection>__credential=managedidentity` without either ID | `ManagedIdentityCredential` for the system-assigned identity. |
-| Account endpoint only | `DefaultAzureCredential`, which supports local development credentials. |
-
-Do not set both `__clientId` and `__managedIdentityResourceId` for the same connection.
-These rules match how the Functions host creates credentials for identity-based
-connections. With `__clientId` alone, local development credentials such as the
-Azure CLI still work. When `__credential=managedidentity` is set, the binding uses
-only managed identity and does not try local development credentials.
-
-When Azure Identity uses workload identity, it ignores `__managedIdentityResourceId`
-and the system-assigned setting and uses `AZURE_CLIENT_ID`. In that environment, set
-`<connection>__clientId`. The binding passes it to workload identity in place of
-`AZURE_CLIENT_ID`, with or without `__credential=managedidentity`.
-
-For a connection configured with a connection string instead of an account endpoint,
-the binding still ignores managed identity settings.
+setting prefix and set `<connection>__accountEndpoint`. The binding honors
+`__credential`, `__clientId`, and `__managedIdentityResourceId` as described in
+[Configure an identity-based connection](https://learn.microsoft.com/azure/azure-functions/manage-connections?pivots=functions-auth-identity&tabs=bindings#define-connections).
 
 ## Troubleshooting
 ### General
