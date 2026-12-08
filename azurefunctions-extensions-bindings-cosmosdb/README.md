@@ -90,8 +90,9 @@ Azure CLI still work. When `__credential=managedidentity` is set, the binding us
 only managed identity and does not try local development credentials.
 
 When Azure Identity uses workload identity, it ignores `__managedIdentityResourceId`
-and the system-assigned setting and uses `AZURE_CLIENT_ID`. Use `<connection>__clientId`
-to select the identity in that environment.
+and the system-assigned setting and uses `AZURE_CLIENT_ID`. In that environment, set
+`<connection>__clientId`. The binding passes it to workload identity in place of
+`AZURE_CLIENT_ID`, with or without `__credential=managedidentity`.
 
 For a connection configured with a connection string instead of an account endpoint,
 the binding still ignores managed identity settings.
