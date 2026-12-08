@@ -70,6 +70,13 @@ def get_docs(req: func.HttpRequest, client: cosmos.CosmosClient):
     return "ok"
 ```
 
+## Connection settings
+
+For an identity-based connection, use the binding's `connection` value as the app
+setting prefix and set `<connection>__accountEndpoint`. The binding honors
+`__credential`, `__clientId`, and `__managedIdentityResourceId` as described in
+[Configure an identity-based connection](https://learn.microsoft.com/azure/azure-functions/manage-connections?pivots=functions-auth-identity&tabs=bindings#define-connections).
+
 ## Troubleshooting
 ### General
 The SDK-types raise exceptions defined in [Azure Core](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/core/azure-core/README.md).

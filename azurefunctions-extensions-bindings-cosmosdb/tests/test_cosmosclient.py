@@ -2,17 +2,30 @@
 #  Licensed under the MIT License.
 
 import json
+import os
 import unittest
 from enum import Enum
 from typing import Optional
 from unittest.mock import patch, MagicMock
 
+import pytest
 from azure.cosmos import CosmosClient as CosmosClientSdk
+from azure.identity import (
+    DefaultAzureCredential, ManagedIdentityCredential, WorkloadIdentityCredential
+)
 from azurefunctions.extensions.base import Datum
 
 from azurefunctions.extensions.bindings.cosmosdb import (
-    CosmosClient, CosmosClientConverter
+    ContainerProxy, CosmosClient, CosmosClientConverter, DatabaseProxy, utils
 )
+
+
+WORKLOAD_IDENTITY_ENV = {
+    "AZURE_AUTHORITY_HOST": "https://authority.example.invalid/",
+    "AZURE_TENANT_ID": "tenant-id",
+    "AZURE_FEDERATED_TOKEN_FILE": "test-token-file",
+    "AZURE_CLIENT_ID": "environment-id",
+}
 
 
 # Mock classes for testing
@@ -66,6 +79,213 @@ class MockParamTypeInfo:
 class MockFunction:
     def __init__(self, bindings: MockBinding):
         self._bindings = bindings
+
+
+@pytest.fixture
+def sdk_mocks():
+    with patch.object(utils, "CosmosClientSdk") as sdk:
+        with patch.object(utils, "DefaultAzureCredential") as default_credential:
+            with patch.object(utils, "ManagedIdentityCredential") as identity:
+                yield sdk, default_credential, identity
+
+
+@pytest.fixture
+def workload_endpoint_env():
+    return {
+        **WORKLOAD_IDENTITY_ENV,
+        "BindingConnection__accountEndpoint": "https://example.documents.azure.com/",
+    }
+
+
+@pytest.fixture
+def workload_sdk_mocks():
+    with patch.object(utils, "CosmosClientSdk") as sdk:
+        with patch.object(
+            WorkloadIdentityCredential, "__init__", autospec=True, return_value=None
+        ) as workload_credential:
+            yield sdk, workload_credential
+
+
+def connection_datum(preferred_locations=None):
+    binding_data = MockMBD(
+        version="1.0",
+        source="CosmosDB",
+        content_type="application/json",
+        content=json.dumps({
+            "DatabaseName": "test-db",
+            "ContainerName": "test-items",
+            "Connection": "BindingConnection",
+            "PreferredLocations": preferred_locations,
+        }),
+    )
+    return Datum(value=binding_data, type="model_binding_data")
+
+
+@pytest.mark.parametrize(
+    "pytype", [CosmosClient, DatabaseProxy, ContainerProxy]
+)
+@pytest.mark.parametrize(
+    "preferred_locations, expected_locations",
+    [(None, []), ("", []), (" West US, East US ", ["West US", "East US"])],
+)
+@pytest.mark.parametrize(
+    "settings, uses_default, credential_args",
+    [
+        pytest.param({"clientId": "client-id"}, True,
+                     {"managed_identity_client_id": "client-id"}, id="client-id"),
+        pytest.param({"credential": "managedidentity", "clientId": "client-id"},
+                     False, {"client_id": "client-id"},
+                     id="client-id-with-credential"),
+        pytest.param({"credential": "managedidentity"}, False, {"client_id": None},
+                     id="system-assigned-identity"),
+        pytest.param({"managedIdentityResourceId": "resource-id"}, False,
+                     {"identity_config": {"resource_id": "resource-id"}},
+                     id="identity-resource-id"),
+        pytest.param({"credential": "managedidentity",
+                      "managedIdentityResourceId": "resource-id"}, False,
+                     {"identity_config": {"resource_id": "resource-id"}},
+                     id="resource-id-with-credential"),
+        pytest.param({}, True, {}, id="endpoint-only"),
+    ],
+)
+def test_endpoint_credentials_and_preferred_locations(
+    sdk_mocks, pytype, settings, uses_default, credential_args,
+    preferred_locations, expected_locations
+):
+    sdk, default_credential, identity = sdk_mocks
+    endpoint = "https://example.documents.azure.com/"
+    env = {
+        "BindingConnection__accountEndpoint": endpoint,
+        "OtherConnection__clientId": "other-client-id",
+        **{f"BindingConnection__{key}": value for key, value in settings.items()},
+    }
+    with patch.dict(os.environ, env, clear=True):
+        result = CosmosClientConverter.decode(
+            connection_datum(preferred_locations), trigger_metadata=None, pytype=pytype
+        )
+
+    if uses_default:
+        default_credential.assert_called_once_with(**credential_args)
+        identity.assert_not_called()
+        credential = default_credential.return_value
+    else:
+        identity.assert_called_once_with(**credential_args)
+        default_credential.assert_not_called()
+        credential = identity.return_value
+
+    sdk.assert_called_once_with(
+        url=endpoint, credential=credential, preferred_locations=expected_locations
+    )
+    assert sdk.call_args.kwargs["credential"] is credential
+    sdk.from_connection_string.assert_not_called()
+
+    client = sdk.return_value
+    database = client.get_database_client
+    container = database.return_value.get_container_client
+    if pytype is CosmosClient:
+        assert result is client
+        database.assert_not_called()
+    else:
+        database.assert_called_once_with("test-db")
+        if pytype is DatabaseProxy:
+            assert result is database.return_value
+            container.assert_not_called()
+        else:
+            container.assert_called_once_with("test-items")
+            assert result is container.return_value
+
+
+@pytest.mark.parametrize("pytype", [CosmosClient, DatabaseProxy, ContainerProxy])
+def test_endpoint_rejects_both_identity_selectors(sdk_mocks, pytype):
+    sdk, default_credential, identity = sdk_mocks
+    env = {
+        "BindingConnection__accountEndpoint": "https://example.documents.azure.com/",
+        "BindingConnection__clientId": "client-id",
+        "BindingConnection__managedIdentityResourceId": "resource-id",
+    }
+    with patch.dict(os.environ, env, clear=True):
+        with pytest.raises(ValueError, match="clientId.*managedIdentityResourceId"):
+            CosmosClientConverter.decode(
+                connection_datum(), trigger_metadata=None, pytype=pytype
+            )
+
+    default_credential.assert_not_called()
+    identity.assert_not_called()
+    sdk.assert_not_called()
+    sdk.from_connection_string.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "settings, credential_type",
+    [
+        pytest.param({"BindingConnection__clientId": "requested-id"},
+                     DefaultAzureCredential, id="client-id"),
+        pytest.param({"BindingConnection__credential": "managedidentity",
+                      "BindingConnection__clientId": "requested-id"},
+                     ManagedIdentityCredential, id="client-id-with-credential"),
+    ],
+)
+def test_workload_identity_uses_configured_client_id(
+    workload_endpoint_env, workload_sdk_mocks, settings, credential_type
+):
+    sdk, workload_credential = workload_sdk_mocks
+    with patch.dict(os.environ, {**workload_endpoint_env, **settings}, clear=True):
+        result = CosmosClientConverter.decode(
+            connection_datum(), trigger_metadata=None, pytype=CosmosClient
+        )
+
+    assert workload_credential.call_args_list
+    assert all(
+        call.kwargs["client_id"] == "requested-id"
+        for call in workload_credential.call_args_list
+    )
+    assert isinstance(sdk.call_args.kwargs["credential"], credential_type)
+    assert result is sdk.return_value
+
+
+def test_workload_identity_env_preserves_endpoint_only_default(
+    workload_endpoint_env, sdk_mocks
+):
+    sdk, default_credential, identity = sdk_mocks
+
+    with patch.dict(os.environ, workload_endpoint_env, clear=True):
+        CosmosClientConverter.decode(
+            connection_datum(), trigger_metadata=None, pytype=CosmosClient
+        )
+
+    default_credential.assert_called_once_with()
+    identity.assert_not_called()
+    assert sdk.call_args.kwargs["credential"] is default_credential.return_value
+
+
+@pytest.mark.parametrize("pytype", [CosmosClient, DatabaseProxy, ContainerProxy])
+@pytest.mark.parametrize(
+    "preferred_locations, expected_locations",
+    [(None, []), ("", []), (" West US, East US ", ["West US", "East US"])],
+)
+def test_connection_string_ignores_identity_selectors(
+    sdk_mocks, pytype, preferred_locations, expected_locations
+):
+    sdk, default_credential, identity = sdk_mocks
+    connection_string = "AccountEndpoint=https://example.documents.azure.com/;"
+    env = {
+        **WORKLOAD_IDENTITY_ENV,
+        "BindingConnection": connection_string,
+        "BindingConnection__credential": "managedidentity",
+        "BindingConnection__clientId": "client-id",
+        "BindingConnection__managedIdentityResourceId": "resource-id",
+    }
+    with patch.dict(os.environ, env, clear=True):
+        CosmosClientConverter.decode(
+            connection_datum(preferred_locations), trigger_metadata=None, pytype=pytype
+        )
+
+    sdk.from_connection_string.assert_called_once_with(
+        connection_string, preferred_locations=expected_locations
+    )
+    sdk.assert_not_called()
+    identity.assert_not_called()
+    default_credential.assert_not_called()
 
 
 class TestCosmosClient(unittest.TestCase):

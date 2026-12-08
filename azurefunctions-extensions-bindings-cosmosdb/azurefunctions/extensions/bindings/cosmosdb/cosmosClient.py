@@ -17,6 +17,7 @@ class CosmosClient(SdkType, CosmosClientSdk):
         self._content_type = None
         self._database_name = None
         self._container_name = None
+        self._connection_name = None
         self._connection = None
         self._using_managed_identity = False
         self._preferred_locations = None
@@ -27,10 +28,9 @@ class CosmosClient(SdkType, CosmosClientSdk):
             content_json = json.loads(data.content)
             self._database_name = content_json.get("DatabaseName")
             self._container_name = content_json.get("ContainerName")
-            self._connection = get_connection_string(content_json.get("Connection"))
-            self._using_managed_identity = using_managed_identity(
-                content_json.get("Connection")
-            )
+            self._connection_name = content_json.get("Connection")
+            self._connection = get_connection_string(self._connection_name)
+            self._using_managed_identity = using_managed_identity(self._connection_name)
             self._preferred_locations = content_json.get("PreferredLocations")
 
     def get_sdk_type(self) -> CosmosClientSdk:
@@ -45,4 +45,5 @@ class CosmosClient(SdkType, CosmosClientSdk):
             raise ValueError(f"Unable to create {self.__class__.__name__} SDK type.")
 
         return get_cosmos_client(self._using_managed_identity,
-                                 self._connection, self._preferred_locations)
+                                 self._connection, self._preferred_locations,
+                                 self._connection_name)
