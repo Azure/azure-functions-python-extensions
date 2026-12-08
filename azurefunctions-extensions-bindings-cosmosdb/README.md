@@ -77,25 +77,21 @@ setting prefix. Set `<connection>__accountEndpoint` to the Cosmos DB account end
 
 | App setting | SDK credential |
 | --- | --- |
-| `<connection>__clientId` | `ManagedIdentityCredential` for the specified user-assigned identity. |
+| `<connection>__clientId` | `DefaultAzureCredential` with `managed_identity_client_id` set to the specified user-assigned identity. |
+| `<connection>__credential=managedidentity` and `<connection>__clientId` | `ManagedIdentityCredential` for the specified user-assigned identity. |
 | `<connection>__managedIdentityResourceId` | `ManagedIdentityCredential` for the specified user-assigned identity. |
 | `<connection>__credential=managedidentity` without either ID | `ManagedIdentityCredential` for the system-assigned identity. |
 | Account endpoint only | `DefaultAzureCredential`, which supports local development credentials. |
 
 Do not set both `__clientId` and `__managedIdentityResourceId` for the same connection.
-Either ID selects managed identity even when `__credential` is omitted. An explicit
-managed identity setting does not fall back to `DefaultAzureCredential`.
+These rules match how the Functions host creates credentials for identity-based
+connections. With `__clientId` alone, local development credentials such as the
+Azure CLI still work. When `__credential=managedidentity` is set, the binding uses
+only managed identity and does not try local development credentials.
 
-When Azure Identity selects workload identity, the binding raises `ValueError` for
-`__managedIdentityResourceId` or `__credential=managedidentity` without an ID.
-Select a user-assigned identity with `<connection>__clientId` instead. If you set
-`__managedIdentityResourceId`, remove it before setting `__clientId`.
-
-Earlier versions used `DefaultAzureCredential` for every endpoint-based connection.
-After you upgrade, connections with explicit identity settings no longer try local
-developer credentials. Endpoint-only connections still use `DefaultAzureCredential`.
-To keep local developer credentials, set only `<connection>__accountEndpoint` for
-the connection in your local settings.
+When Azure Identity uses workload identity, it ignores `__managedIdentityResourceId`
+and the system-assigned setting and uses `AZURE_CLIENT_ID`. Use `<connection>__clientId`
+to select the identity in that environment.
 
 For a connection configured with a connection string instead of an account endpoint,
 the binding still ignores managed identity settings.
