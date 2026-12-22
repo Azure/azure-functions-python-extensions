@@ -191,7 +191,15 @@ jobs:
       image: 1es-ubuntu-22.04
       os: linux
     strategy:
-      matrix: ${{ parameters.python_versions }}
+      matrix:
+        python311:
+          PYTHON_VERSION: '3.11'
+        python312:
+          PYTHON_VERSION: '3.12'
+        python313:
+          PYTHON_VERSION: '3.13'
+        python314:
+          PYTHON_VERSION: '3.14'
     condition: always()
     steps:
       - task: PipAuthenticate@1
