@@ -3,7 +3,6 @@
 
 from typing import Callable
 
-import uvicorn
 from azurefunctions.extensions.base import (
     RequestSynchronizer,
     RequestTrackerMeta,
@@ -24,6 +23,10 @@ from fastapi.responses import RedirectResponse as FastApiRedirectResponse
 from fastapi.responses import StreamingResponse as FastApiStreamingResponse
 from fastapi.responses import UJSONResponse as FastApiUJSONResponse
 from pydantic import BaseModel
+
+from ._uvicorn import load as _load_uvicorn
+
+uvicorn = _load_uvicorn()
 
 
 class RequestSynchronizer(RequestSynchronizer):
