@@ -22,17 +22,13 @@ def run_fresh(code):
 class TestLazyUvicorn(unittest.TestCase):
     def test_extension_import_skips_uvicorn_cli(self):
         out = run_fresh("""
-            import importlib.metadata, sys
+            import sys
             import azurefunctions.extensions.http.fastapi.web as web
             import uvicorn.config, uvicorn.server
             assert web.uvicorn is sys.modules["uvicorn"]
             assert web.uvicorn.Config is uvicorn.config.Config
             assert web.uvicorn.Server is uvicorn.server.Server
-            skipped = ["uvicorn.main", "uvicorn.supervisors"]
-            version = importlib.metadata.version("uvicorn").split(".")
-            if tuple(map(int, version[:2])) >= (0, 50):
-                # Older uvicorn imports click from config/server/logging too.
-                skipped.append("click")
+            skipped = ["uvicorn.main", "uvicorn.supervisors", "click"]
             print([name for name in skipped if name in sys.modules])
         """)
         self.assertEqual(out.strip(), "[]")
